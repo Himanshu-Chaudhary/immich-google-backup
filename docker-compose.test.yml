@@ -1,0 +1,69 @@
+version: '3.8'
+
+services:
+  backend-tests:
+    build:
+      context: ./backend
+      dockerfile: Dockerfile
+    environment:
+      - DATABASE_URL=sqlite:///./test.db
+      - IMMICH_API_URL=http://test-immich:2283/api
+      - IMMICH_API_KEY=test-api-key
+      - GOOGLE_PHOTOS_CLIENT_ID=test-client-id
+      - GOOGLE_PHOTOS_CLIENT_SECRET=test-client-secret
+      - MAX_PHOTO_SIZE_MB=10
+      - MAX_VIDEO_SIZE_MB=25
+      - ENABLE_AUTO_SCAN=false
+      - ENABLE_AUTO_UPLOAD=false
+      - LOG_LEVEL=DEBUG
+    volumes:
+      - ./backend:/app
+      - backend-test-reports:/app/htmlcov
+    command: >
+      sh -c "
+        pip install -r requirements-test.txt &&
+        python -m pytest --cov=. --cov-report=html --cov-report=term-missing -v
+      "
+    networks:
+      - test-network
+
+  frontend-tests:
+    build:
+      context: ./frontend
+      dockerfile: Dockerfile.test
+    volumes:
+      - ./frontend:/app
+      - frontend-test-reports:/app/coverage
+      - /app/node_modules
+    command: >
+      sh -c "
+        npm install &&
+        npm run test:coverage
+      "
+    networks:
+      - test-network
+
+  test-runner:
+    image: python:3.11-slim
+    volumes:
+      - .:/workspace
+      - backend-test-reports:/workspace/backend/htmlcov
+      - frontend-test-reports:/workspace/frontend/coverage
+    working_dir: /workspace
+    command: >
+      sh -c "
+        python run_all_tests.py
+      "
+    depends_on:
+      - backend-tests
+      - frontend-tests
+    networks:
+      - test-network
+
+volumes:
+  backend-test-reports:
+  frontend-test-reports:
+
+networks:
+  test-network:
+    driver: bridge 

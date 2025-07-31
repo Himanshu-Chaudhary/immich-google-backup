@@ -1,0 +1,12 @@
+{
+  "timestamp": "2025-07-30 00:25:05",
+  "backend": {
+    "status": "FAILED",
+    "coverage_report": null
+  },
+  "frontend": {
+    "status": "FAILED",
+    "coverage_report": null
+  },
+  "overall_status": "FAILED"
+}

@@ -1,0 +1,43 @@
+version: '3.8'
+
+services:
+  backend:
+    build:
+      context: ./backend
+      dockerfile: Dockerfile
+    ports:
+      - "8456:8000"
+    environment:
+      - DATABASE_URL=sqlite:///app/data/app.db
+      - IMMICH_API_URL=${IMMICH_API_URL}
+      - IMMICH_API_KEY=${IMMICH_API_KEY}
+      - GOOGLE_PHOTOS_CLIENT_ID=${GOOGLE_PHOTOS_CLIENT_ID}
+      - GOOGLE_PHOTOS_CLIENT_SECRET=${GOOGLE_PHOTOS_CLIENT_SECRET}
+      - ENABLE_AUTO_SCAN=${ENABLE_AUTO_SCAN}
+      - AUTO_SCAN_INTERVAL_HOURS=${AUTO_SCAN_INTERVAL_HOURS}
+      - ENABLE_AUTO_UPLOAD=${ENABLE_AUTO_UPLOAD}
+      - AUTO_UPLOAD_BATCH_SIZE=${AUTO_UPLOAD_BATCH_SIZE}
+      - LOG_LEVEL=${LOG_LEVEL}
+      - LOG_FILE_PATH=${LOG_FILE_PATH}
+      - LOG_MAX_SIZE_MB=${LOG_MAX_SIZE_MB}
+      - LOG_BACKUP_COUNT=${LOG_BACKUP_COUNT}
+    volumes:
+      - ./data:/app/data
+      - ./google_credentials:/app/credentials
+    restart: unless-stopped
+
+  frontend:
+    build:
+      context: ./frontend
+      dockerfile: Dockerfile
+    ports:
+      - "3456:3000"
+    environment:
+      - REACT_APP_API_URL=http://localhost:8456
+    depends_on:
+      - backend
+    restart: unless-stopped
+
+volumes:
+  data:
+  google_credentials: 
