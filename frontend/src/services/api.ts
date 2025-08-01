@@ -27,6 +27,8 @@ export interface ImmichAsset {
   fileCreatedAt: string;
   fileModifiedAt: string;
   fileSize: number;
+  thumbnailUrl: string;
+  originalUrl: string;
   exifInfo?: any;
 }
 

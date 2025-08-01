@@ -1,11 +1,16 @@
-from fastapi import FastAPI, Depends, HTTPException, BackgroundTasks
+from fastapi import FastAPI, Depends, HTTPException, BackgroundTasks, Query, BackgroundTasks, Request
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import JSONResponse
+from fastapi.responses import StreamingResponse
 from sqlalchemy.orm import Session
-from typing import List
+from typing import List, Optional
 from datetime import datetime
 import os
 from contextlib import asynccontextmanager
 from loguru import logger
+import logging
+import httpx
+import io
 
 from database import get_database, init_database
 from models import ProcessedPhoto
@@ -82,13 +87,48 @@ async def root():
 
 @app.get("/health")
 async def health_check():
-    return {"status": "healthy", "timestamp": datetime.utcnow()}
+    """Health check endpoint"""
+    try:
+        # Test database connection
+        db = next(get_database())
+        db.execute("SELECT 1")
+        db.close()
+        
+        return {"status": "healthy", "database": "connected"}
+    except Exception as e:
+        logger.error(f"Health check failed: {e}")
+        raise HTTPException(status_code=503, detail="Service unhealthy")
+
+@app.get("/thumbnail/{asset_id}")
+async def proxy_thumbnail(asset_id: str):
+    """Proxy thumbnail requests to Immich with authentication"""
+    try:
+        immich_service = ImmichService()
+        
+        async with httpx.AsyncClient() as client:
+            response = await client.get(
+                f"{immich_service.api_url}/assets/{asset_id}/thumbnail",
+                headers={"X-API-Key": immich_service.api_key},
+                params={"size": "thumbnail"}
+            )
+            response.raise_for_status()
+            
+            return StreamingResponse(
+                io.BytesIO(response.content),
+                media_type=response.headers.get("content-type", "image/webp"),
+                headers={
+                    "Cache-Control": "public, max-age=31536000",
+                    "Content-Length": str(len(response.content))
+                }
+            )
+    except Exception as e:
+        logger.error(f"Error proxying thumbnail for {asset_id}: {e}")
+        raise HTTPException(status_code=404, detail="Thumbnail not found")
 
 @app.get("/test-service")
 async def test_service():
-    """Minimal test endpoint to debug service issues"""
+    """Test endpoint to verify Immich connection"""
     try:
-        from services.immich_service import ImmichService
         service = ImmichService()
         assets = await service.get_all_assets(limit=2)
         return {
@@ -99,23 +139,23 @@ async def test_service():
         }
     except Exception as e:
         return {
-            "status": "error", 
+            "status": "error",
             "error": str(e),
             "error_type": type(e).__name__
         }
 
 @app.post("/scan", response_model=ScanResponse)
 async def scan_for_new_photos(
-    db: Session = Depends(get_database),
-    immich_service: ImmichService = Depends(get_immich_service)
+    request: Request,
+    db: Session = Depends(get_database)
 ):
-    """Scan Immich for new photos that haven't been processed yet"""
+    """Scan Immich for new photos that haven't been uploaded to Google Photos yet"""
     try:
-        # Get all assets from Immich
-        from loguru import logger
+        # Initialize services
+        immich_service = ImmichService()
         
-        logger.info("🔍 Scanning for assets from Immich...")
-        all_assets = await immich_service.get_all_assets()
+        logger.info("🔍 Scanning Immich for ALL assets (paginated)...")
+        all_assets = await immich_service.get_all_assets(request=request)
         logger.info(f"✅ Found {len(all_assets)} total assets from Immich")
         
         # Filter by size limits
@@ -131,6 +171,13 @@ async def scan_for_new_photos(
         new_assets = [asset for asset in filtered_assets if asset.id not in processed_ids_set]
         already_processed_count = len(filtered_assets) - len(new_assets)
         logger.info(f"🆕 New assets to process: {len(new_assets)}")
+        
+        # Enrich first 20 assets with full details for better UI display
+        if new_assets:
+            enriched_count = min(20, len(new_assets))
+            logger.info(f"📊 Enriching {enriched_count} assets with full details...")
+            for i in range(enriched_count):
+                new_assets[i] = await immich_service.enrich_asset_details(new_assets[i])
         
         # Return all new assets (no temporary limit)
         return ScanResponse(

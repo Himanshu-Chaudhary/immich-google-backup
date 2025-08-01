@@ -215,15 +215,22 @@ const PhotoScanner: React.FC = () => {
                     }`}
                     onClick={() => handleSelectPhoto(photo.id)}
                   >
+                    <a href={photo.originalUrl} target="_blank" rel="noopener noreferrer" className="block mb-2">
+                      <img
+                        src={photo.thumbnailUrl}
+                        alt={photo.originalFileName}
+                        className="w-full h-40 object-cover rounded"
+                      />
+                    </a>
                     <div className="flex items-center mb-2">
                       {photo.type.toUpperCase() === 'IMAGE' ? (
                         <PhotoIcon className="h-5 w-5 text-blue-500 mr-2" />
                       ) : (
                         <VideoCameraIcon className="h-5 w-5 text-red-500 mr-2" />
                       )}
-                      <span className="text-sm font-medium text-gray-900 truncate">
+                      <a href={photo.originalUrl} target="_blank" rel="noopener noreferrer" className="text-sm font-medium text-gray-900 truncate underline">
                         {photo.originalFileName}
-                      </span>
+                      </a>
                     </div>
                     <div className="text-xs text-gray-500 space-y-1">
                       <div>Size: {formatFileSize(photo.fileSize)}</div>

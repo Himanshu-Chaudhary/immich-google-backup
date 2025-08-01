@@ -38,6 +38,8 @@ class ImmichAsset(BaseModel):
     fileCreatedAt: str
     fileModifiedAt: str
     fileSize: int
+    thumbnailUrl: str
+    originalUrl: str
     exifInfo: Optional[dict] = None
 
 class ScanResponse(BaseModel):
