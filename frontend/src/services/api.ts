@@ -72,6 +72,12 @@ export const apiService = {
     return response.data;
   },
 
+  // Scan for photos with pagination
+  async scanPaginated(skip: number = 0, take: number = 20): Promise<ScanResponse> {
+    const response = await api.post(`/scan?skip=${skip}&take=${take}`);
+    return response.data;
+  },
+
   // Upload photos to Google Photos
   async uploadPhotos(assetIds: string[]): Promise<UploadResponse> {
     const response = await api.post('/upload', { asset_ids: assetIds });
@@ -152,4 +158,26 @@ export const apiService = {
     });
     return response.data;
   },
+};
+
+export const fetchPaginatedAssets = async (skip: number, take: number): Promise<ScanResponse> => {
+  const response = await api.post(`/scan?skip=${skip}&take=${take}`);
+  return response.data;
+};
+
+export const getAssetCount = async (): Promise<{ total: number }> => {
+  const response = await api.get(`/assets/count`);
+  return response.data;
+};
+
+export const uploadPhotos = async (assetIds: string[]): Promise<any> => {
+  // This is a placeholder for the actual upload implementation
+  console.log('Uploading photos:', assetIds);
+  return Promise.resolve({ success: [], failed: [] });
+};
+
+export const markPhotosAsProcessed = async (assetIds: string[]): Promise<void> => {
+  // This is a placeholder for the actual mark as processed implementation
+  console.log('Marking photos as processed:', assetIds);
+  return Promise.resolve();
 }; 

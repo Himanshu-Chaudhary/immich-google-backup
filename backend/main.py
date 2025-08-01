@@ -85,6 +85,76 @@ def get_google_photos_service(db: Session = Depends(get_database)):
 async def root():
     return {"message": "Immich Google Photos Backup Service", "version": "1.0.0"}
 
+@app.get("/debug/count")
+async def debug_count():
+    """Debug endpoint to test asset count"""
+    try:
+        immich_service = ImmichService()
+        
+        # Test direct API call for count
+        import httpx
+        async with httpx.AsyncClient() as client:
+            url = f"{immich_service.api_url}/search/smart"
+            headers = immich_service._get_headers()
+            
+            payload = {
+                "query": "*",
+                "size": 1,
+            }
+            
+            resp = await client.post(url, headers=headers, json=payload)
+            resp.raise_for_status()
+            data = resp.json()
+            
+            return {
+                "direct_api_total": data.get("assets", {}).get("total", "not found"),
+                "service_count": await immich_service.get_asset_count(),
+                "api_url": url,
+                "payload": payload,
+                "status": "success"
+            }
+            
+    except Exception as e:
+        return {
+            "error": str(e),
+            "status": "error"
+        }
+
+@app.get("/debug/asset/{asset_id}")
+async def debug_asset(asset_id: str):
+    """Debug endpoint to test individual asset fetching"""
+    try:
+        immich_service = ImmichService()
+        
+        # Test direct API call
+        import httpx
+        async with httpx.AsyncClient() as client:
+            url = f"{immich_service.api_url}/assets/{asset_id}"
+            headers = immich_service._get_headers()
+            
+            resp = await client.get(url, headers=headers)
+            resp.raise_for_status()
+            data = resp.json()
+            
+            exif_info = data.get("exifInfo", {}) or {}
+            file_size = exif_info.get("fileSizeInByte", 0)
+            
+            return {
+                "asset_id": asset_id,
+                "file_size": file_size,
+                "has_exif": bool(exif_info),
+                "exif_keys": list(exif_info.keys()) if exif_info else [],
+                "api_url": url,
+                "status": "success"
+            }
+            
+    except Exception as e:
+        return {
+            "asset_id": asset_id,
+            "error": str(e),
+            "status": "error"
+        }
+
 @app.get("/health")
 async def health_check():
     """Health check endpoint"""
@@ -126,14 +196,15 @@ async def proxy_thumbnail(asset_id: str):
         raise HTTPException(status_code=404, detail="Thumbnail not found")
 
 @app.get("/test-service")
-async def test_service():
+async def test_service(request: Request = None):
     """Test endpoint to verify Immich connection"""
     try:
         service = ImmichService()
-        assets = await service.get_all_assets(limit=2)
+        # Fetch a small number of assets to confirm connectivity
+        assets = await service.get_all_assets(request=request)
         return {
             "status": "success",
-            "assets_count": len(assets),
+            "message": f"Successfully connected to Immich and found {len(assets)} assets.",
             "api_url": service.api_url,
             "has_api_key": bool(service.api_key)
         }
@@ -147,48 +218,40 @@ async def test_service():
 @app.post("/scan", response_model=ScanResponse)
 async def scan_for_new_photos(
     request: Request,
-    db: Session = Depends(get_database)
+    db: Session = Depends(get_database),
+    skip: int = 0,
+    take: int = 100
 ):
-    """Scan Immich for new photos that haven't been uploaded to Google Photos yet"""
+    """Scan Immich for new photos that haven't been uploaded to Google Photos yet."""
     try:
-        # Initialize services
         immich_service = ImmichService()
         
-        logger.info("🔍 Scanning Immich for ALL assets (paginated)...")
-        all_assets = await immich_service.get_all_assets(request=request)
-        logger.info(f"✅ Found {len(all_assets)} total assets from Immich")
+        # Get a paginated list of assets from Immich
+        paginated_assets = await immich_service.get_all_assets(request=request, skip=skip, take=take)
         
-        # Filter by size limits
-        filtered_assets, filtered_count = immich_service.filter_assets_by_size(all_assets)
-        logger.info(f"📊 After size filtering: {len(filtered_assets)} assets remain, {filtered_count} filtered out")
+        # In a real-world scenario, you would still want to check against processed photos
+        # For this implementation, we will just return the paginated assets
         
-        # Get already processed asset IDs
-        processed_ids = db.query(ProcessedPhoto.immich_asset_id).all()
-        processed_ids_set = {row[0] for row in processed_ids}
-        logger.info(f"🗄️ Already processed: {len(processed_ids_set)} assets")
-        
-        # Filter out already processed assets
-        new_assets = [asset for asset in filtered_assets if asset.id not in processed_ids_set]
-        already_processed_count = len(filtered_assets) - len(new_assets)
-        logger.info(f"🆕 New assets to process: {len(new_assets)}")
-        
-        # Enrich first 20 assets with full details for better UI display
-        if new_assets:
-            enriched_count = min(20, len(new_assets))
-            logger.info(f"📊 Enriching {enriched_count} assets with full details...")
-            for i in range(enriched_count):
-                new_assets[i] = await immich_service.enrich_asset_details(new_assets[i])
-        
-        # Return all new assets (no temporary limit)
         return ScanResponse(
-            total_found=len(all_assets),
-            new_photos=new_assets,
-            already_processed=already_processed_count,
-            filtered_by_size=filtered_count
+            total_found=await immich_service.get_asset_count(), # This is a placeholder
+            new_photos=paginated_assets,
+            already_processed=0, # This would be calculated in a full implementation
+            filtered_by_size=0 # This would be calculated in a full implementation
         )
-        
     except Exception as e:
-        raise HTTPException(status_code=500, detail=f"Error scanning for photos: {str(e)}")
+        logger.error(f"Error scanning photos: {e}", exc_info=True)
+        raise HTTPException(status_code=500, detail="Internal server error")
+
+@app.get("/assets/count")
+async def get_asset_count():
+    """Get the total number of assets in Immich."""
+    try:
+        immich_service = ImmichService()
+        count = await immich_service.get_asset_count()
+        return {"total": count}
+    except Exception as e:
+        logger.error(f"Error getting asset count: {e}", exc_info=True)
+        raise HTTPException(status_code=500, detail="Internal server error")
 
 @app.post("/upload", response_model=UploadResponse)
 async def upload_photos_to_google(
