@@ -1,6 +1,16 @@
 import axios from 'axios';
 
-const API_BASE_URL = process.env.REACT_APP_API_URL || 'http://localhost:8000';
+// Determine backend API base URL:
+// 1. Use REACT_APP_API_URL if provided at build time.
+// 2. Fallback to current hostname with backend port mapping (8456 by default).
+//    This makes the frontend work out-of-the-box when the backend is exposed on a
+//    custom port via docker-compose (e.g. 0.0.0.0:8456->8000).
+
+const fallbackPort = '8456';
+
+const API_BASE_URL =
+  process.env.REACT_APP_API_URL ||
+  `${window.location.protocol}//${window.location.hostname}:${fallbackPort}`;
 
 const api = axios.create({
   baseURL: API_BASE_URL,

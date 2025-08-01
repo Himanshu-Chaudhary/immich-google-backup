@@ -61,8 +61,8 @@ app = FastAPI(
 # Add CORS middleware
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=["http://localhost:3000", "http://frontend:3000"],
-    allow_credentials=True,
+    allow_origin_regex=".*",
+    allow_credentials=False,
     allow_methods=["*"],
     allow_headers=["*"],
 )
@@ -84,6 +84,26 @@ async def root():
 async def health_check():
     return {"status": "healthy", "timestamp": datetime.utcnow()}
 
+@app.get("/test-service")
+async def test_service():
+    """Minimal test endpoint to debug service issues"""
+    try:
+        from services.immich_service import ImmichService
+        service = ImmichService()
+        assets = await service.get_all_assets(limit=2)
+        return {
+            "status": "success",
+            "assets_count": len(assets),
+            "api_url": service.api_url,
+            "has_api_key": bool(service.api_key)
+        }
+    except Exception as e:
+        return {
+            "status": "error", 
+            "error": str(e),
+            "error_type": type(e).__name__
+        }
+
 @app.post("/scan", response_model=ScanResponse)
 async def scan_for_new_photos(
     db: Session = Depends(get_database),
@@ -92,19 +112,27 @@ async def scan_for_new_photos(
     """Scan Immich for new photos that haven't been processed yet"""
     try:
         # Get all assets from Immich
+        from loguru import logger
+        
+        logger.info("🔍 Scanning for assets from Immich...")
         all_assets = await immich_service.get_all_assets()
+        logger.info(f"✅ Found {len(all_assets)} total assets from Immich")
         
         # Filter by size limits
         filtered_assets, filtered_count = immich_service.filter_assets_by_size(all_assets)
+        logger.info(f"📊 After size filtering: {len(filtered_assets)} assets remain, {filtered_count} filtered out")
         
         # Get already processed asset IDs
         processed_ids = db.query(ProcessedPhoto.immich_asset_id).all()
         processed_ids_set = {row[0] for row in processed_ids}
+        logger.info(f"🗄️ Already processed: {len(processed_ids_set)} assets")
         
         # Filter out already processed assets
         new_assets = [asset for asset in filtered_assets if asset.id not in processed_ids_set]
         already_processed_count = len(filtered_assets) - len(new_assets)
+        logger.info(f"🆕 New assets to process: {len(new_assets)}")
         
+        # Return all new assets (no temporary limit)
         return ScanResponse(
             total_found=len(all_assets),
             new_photos=new_assets,

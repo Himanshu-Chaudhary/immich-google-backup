@@ -20,21 +20,35 @@ class ImmichService:
         }
     
     async def get_all_assets(self, limit: int = 1000) -> List[ImmichAsset]:
-        """Get all assets from Immich"""
+        """Get all assets from Immich using the proven working approach"""
         async with httpx.AsyncClient() as client:
             try:
-                response = await client.get(
-                    f"{self.api_url}/assets",
-                    headers=self._get_headers(),
-                    params={"take": limit}
-                )
+                # Use the exact working approach from our standalone test
+                url = f"{self.api_url}/search/smart"
+                headers = {
+                    "X-API-Key": self.api_key,
+                    "Content-Type": "application/json"
+                }
+                payload = {
+                    "query": "*",
+                    "size": limit
+                }
+                
+                response = await client.post(url, headers=headers, json=payload)
                 response.raise_for_status()
                 
-                assets_data = response.json()
-                assets = []
+                data = response.json()
+                assets_data = data.get("assets", {}).get("items", [])
                 
+                assets = []
                 for asset_data in assets_data:
-                    # Map Immich asset fields to our schema
+                    # Extract file size from exifInfo if available
+                    exif_info = asset_data.get("exifInfo")
+                    file_size = 0
+                    if exif_info and isinstance(exif_info, dict):
+                        file_size = exif_info.get("fileSizeInByte", 0)
+                    
+                    # Create asset using the exact same approach that works standalone
                     asset = ImmichAsset(
                         id=asset_data["id"],
                         originalFileName=asset_data.get("originalFileName", ""),
@@ -42,15 +56,15 @@ class ImmichService:
                         type=asset_data.get("type", "IMAGE"),
                         fileCreatedAt=asset_data.get("fileCreatedAt", ""),
                         fileModifiedAt=asset_data.get("fileModifiedAt", ""),
-                        fileSize=asset_data.get("fileSize", 0),
-                        exifInfo=asset_data.get("exifInfo")
+                        fileSize=file_size,
+                        exifInfo=exif_info
                     )
                     assets.append(asset)
                 
                 return assets
                 
-            except httpx.HTTPError as e:
-                raise Exception(f"Error fetching assets from Immich: {e}")
+            except Exception as e:
+                raise Exception(f"Error fetching assets from Immich: {str(e)}")
     
     async def get_asset_by_id(self, asset_id: str) -> Optional[ImmichAsset]:
         """Get a specific asset by ID"""

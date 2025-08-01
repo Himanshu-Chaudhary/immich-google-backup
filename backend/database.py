@@ -3,11 +3,16 @@ from sqlalchemy import create_engine
 from sqlalchemy.orm import sessionmaker
 from models import Base
 
-# Get database URL from environment  
+# Get database URL from environment, with fallback for local testing
 DATABASE_URL = os.getenv("DATABASE_URL", "sqlite:////app/data/app.db")
 
-# Ensure data directory exists
-os.makedirs("/app/data", exist_ok=True)
+# For local testing, use relative paths instead of absolute /app paths
+if DATABASE_URL.startswith("sqlite:////app/") and not os.path.exists("/app"):
+    DATABASE_URL = DATABASE_URL.replace("sqlite:////app/data/", "sqlite:///./data/")
+
+# Ensure data directory exists (handle both Docker and local paths)
+data_dir = "/app/data" if DATABASE_URL.startswith("sqlite:////app/") else "./data"
+os.makedirs(data_dir, exist_ok=True)
 
 # Create engine with absolute path
 engine = create_engine(
